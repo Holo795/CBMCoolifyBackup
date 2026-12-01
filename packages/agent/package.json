@@ -14,16 +14,16 @@
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1164.0",
-    "@aws-sdk/lib-storage": "^3.1164.0",
+    "@aws-sdk/client-s3": "^3.1179.0",
+    "@aws-sdk/lib-storage": "^3.1179.0",
     "@cbm/shared": "^2.0.0",
     "ssh2": "^1.17.0",
     "ssh2-sftp-client": "^12.1.1",
-    "undici": "^8.12.4",
+    "undici": "^8.14.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@types/ssh2": "^1.15.6",
     "@types/ssh2-sftp-client": "^9.0.6",
     "tsx": "^4.23.15",
