@@ -396,9 +396,11 @@ export async function resticForget(ctx: ResticCtx, snapshotIds: string[], prune 
  * Returns { ok, detail } rather than throwing, so the caller can report it.
  */
 export async function resticCheck(ctx: ResticCtx, readDataSubset?: string): Promise<{ ok: boolean; detail: string }> {
-  // With a (shared) lock: a prune running under a lock-free check deletes the
-  // packs it repacked while the check still goes by the index it loaded, and
-  // the check reports them missing - a damaged repository that isn't.
+  // With its lock - an exclusive one: a prune running under a lock-free check
+  // deletes the packs it repacked while the check still goes by the index it
+  // loaded, and a backup saves snapshots whose trees aren't in it - a damaged
+  // repository that isn't. Nothing else can use the repository meanwhile: the
+  // controller holds its backups back until the check is over (job-order).
   const args = ["check", "--retry-lock", LOCK_WAIT];
   if (readDataSubset) args.push(`--read-data-subset=${readDataSubset}`);
   const r = await restic(ctx, args);

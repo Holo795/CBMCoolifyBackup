@@ -31,10 +31,12 @@ silently *corrupt* (bit-rot, a truncated upload). It re-reads the stored content
 - **restic:** runs `restic check` **every day** and re-hashes one slice of the pack data a day
   (`--read-data-subset=k/n`, the next slice each day), so all the data is read once in the
   number of weeks chosen next to the switch (4 by default, 1 to 20), not just the structure. Test restores of large folders rely on it for the data they
-  don't read (see [Test restores](restore.md#test-restores-restore-drills)). The check holds a
-  shared lock on the repository: backups and test restores run alongside, a prune of the
-  destination waits until it is done (a prune changing the repository under a check would make it
-  report data missing that isn't).
+  don't read (see [Test restores](restore.md#test-restores-restore-drills)). `restic check`
+  locks the repository exclusively while it reads, so CBM schedules around it: the check waits
+  until the repository's queued and running backups are done (two hours at most, then it goes
+  first), and while it runs, backups, mirrors and test restores of that repository stay queued
+  until it is over instead of failing on the lock. A restore isn't held back: it waits for the
+  lock (30 minutes at most). A prune of the destination waits for the check too.
 - **tar:** re-downloads each artifact and either decrypts it (the AES-GCM tag proves integrity)
   or compares its sha256 to the manifest.
 
