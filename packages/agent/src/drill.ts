@@ -1,7 +1,6 @@
 import { redactSecrets, RESTIC_PART_META, type RestoreDrillJob, type DrillCheck, type Artifact, type ResourceType, type DbCredentials } from "@cbm/shared";
 import { mkdtemp, rm, open } from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { createInterface } from "node:readline";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { stagePlaintext } from "./stage.js";
@@ -62,25 +61,51 @@ export function countCreateTables(sql: string): number {
   return (sql.match(/^CREATE TABLE /gim) ?? []).length;
 }
 
+/**
+ * The lines of a file, split on "\n" only (a trailing "\r" dropped), as
+ * Buffers. Not readline: it also breaks on U+2028 / U+2029, which a dump
+ * carries as they are inside text values - so a row counted twice, or a
+ * fragment that looks like a COPY header or its "\." terminator.
+ */
+export async function* fileLines(path: string, highWaterMark?: number): AsyncGenerator<Buffer> {
+  let rest: Buffer = Buffer.alloc(0);
+  for await (const chunk of createReadStream(path, highWaterMark ? { highWaterMark } : {}) as AsyncIterable<Buffer>) {
+    let buf = rest.length ? Buffer.concat([rest, chunk]) : chunk;
+    let at: number;
+    while ((at = buf.indexOf(0x0a)) !== -1) {
+      yield trimCr(buf.subarray(0, at));
+      buf = buf.subarray(at + 1);
+    }
+    // Kept as a copy: the stream may reuse the chunk it handed out.
+    rest = Buffer.from(buf);
+  }
+  if (rest.length) yield trimCr(rest);
+}
+
+function trimCr(line: Buffer): Buffer {
+  return line.length && line[line.length - 1] === 0x0d ? line.subarray(0, -1) : line;
+}
+
+const COPY_END = Buffer.from("\\.");
+const COPY_START = Buffer.from("COPY ");
+
 /** Same as countCreateTables, streamed so a large dump isn't loaded in memory. */
 async function countCreateTablesInFile(path: string): Promise<number> {
   let n = 0;
-  const rl = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
-  for await (const line of rl) if (/^CREATE TABLE /i.test(line)) n++;
+  for await (const line of fileLines(path)) if (/^CREATE TABLE /i.test(line.subarray(0, 13).toString("latin1"))) n++;
   return n;
 }
 
 /** Rows a pg_dump script loads: the data lines of its `COPY ... FROM stdin;`
  * blocks (one per row - COPY escapes newlines inside values). */
-export async function countCopyRowsInFile(path: string): Promise<number> {
+export async function countCopyRowsInFile(path: string, highWaterMark?: number): Promise<number> {
   let n = 0;
   let inCopy = false;
-  const rl = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
-  for await (const line of rl) {
+  for await (const line of fileLines(path, highWaterMark)) {
     if (inCopy) {
-      if (line === "\\.") inCopy = false;
+      if (line.equals(COPY_END)) inCopy = false;
       else n++;
-    } else if (/^COPY .* FROM stdin;$/.test(line)) inCopy = true;
+    } else if (line.subarray(0, 5).equals(COPY_START) && /^COPY .* FROM stdin;$/.test(line.toString("utf8"))) inCopy = true;
   }
   return n;
 }

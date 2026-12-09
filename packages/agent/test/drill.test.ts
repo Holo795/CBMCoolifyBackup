@@ -65,6 +65,35 @@ test("countCopyRowsInFile counts the data lines of COPY blocks only", async () =
   }
 });
 
+test("countCopyRowsInFile splits rows on newlines only (U+2028 / U+2029 stay inside a row)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cbm-copyrows-"));
+  try {
+    const f = join(dir, "d.sql");
+    // readline broke these rows in two (and the second fragment of the last one
+    // looked like the end of the block).
+    await writeFile(
+      f,
+      "COPY public.a (v) FROM stdin;\nfirst\u2028second\nthird\u2029fourth\nfifth\u2028\\.\n\\.\nCOPY public.b (v) FROM stdin;\r\nx\r\n\\.\r\n",
+    );
+    assert.equal(await countCopyRowsInFile(f), 4);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("countCopyRowsInFile is the same whatever the read chunk size", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cbm-copyrows-"));
+  try {
+    const f = join(dir, "d.sql");
+    const rows = Array.from({ length: 50 }, (_, i) => `${i}\tvalué ${"é".repeat(i % 7)}\u2028x`);
+    await writeFile(f, `SET x;\nCOPY public.t (a, b) FROM stdin;\n${rows.join("\n")}\n\\.\nSELECT 1;\n`);
+    // Small chunks put line ends, multi-byte characters and the "\." terminator across reads.
+    for (const hwm of [1, 2, 3, 7, 64, 65536]) assert.equal(await countCopyRowsInFile(f, hwm), 50, `chunk ${hwm}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 /* ----------------------- real docker drills (opt-in) ----------------------- */
 
 const DOCKER = process.env.CBM_DOCKER_TESTS === "1";
