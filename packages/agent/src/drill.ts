@@ -68,18 +68,21 @@ export function countCreateTables(sql: string): number {
  * fragment that looks like a COPY header or its "\." terminator.
  */
 export async function* fileLines(path: string, highWaterMark?: number): AsyncGenerator<Buffer> {
-  let rest: Buffer = Buffer.alloc(0);
+  // The start of a line spread over several chunks: joined once its end is read.
+  let pending: Buffer[] = [];
   for await (const chunk of createReadStream(path, highWaterMark ? { highWaterMark } : {}) as AsyncIterable<Buffer>) {
-    let buf = rest.length ? Buffer.concat([rest, chunk]) : chunk;
+    let from = 0;
     let at: number;
-    while ((at = buf.indexOf(0x0a)) !== -1) {
-      yield trimCr(buf.subarray(0, at));
-      buf = buf.subarray(at + 1);
+    while ((at = chunk.indexOf(0x0a, from)) !== -1) {
+      const piece = chunk.subarray(from, at);
+      yield trimCr(pending.length ? Buffer.concat([...pending, piece]) : piece);
+      pending = [];
+      from = at + 1;
     }
-    // Kept as a copy: the stream may reuse the chunk it handed out.
-    rest = Buffer.from(buf);
+    // A copy: the stream may reuse the chunk it handed out.
+    if (from < chunk.length) pending.push(Buffer.from(chunk.subarray(from)));
   }
-  if (rest.length) yield trimCr(rest);
+  if (pending.length) yield trimCr(Buffer.concat(pending));
 }
 
 function trimCr(line: Buffer): Buffer {
